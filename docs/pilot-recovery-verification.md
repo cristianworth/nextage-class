@@ -66,6 +66,8 @@ Conforme o [inventário E1](pilot-recovery-inventory.md) e a análise de [opçõ
 
 Para validar a mecânica de cópia, recusa de destinos inseguros e integridade das 13 tabelas localmente (sem tocar dados reais ou serviços hospedados):
 
+Pré-condição: configurar `work/postgres/server-env.json` para `127.0.0.1` antes de executar `scripts/test-recovery.ps1` ou `scripts/recover-test-database.ps1`. Ambos mantêm os bancos locais `*_tests` e os arquivos `.dump` após a execução para inspeção; `nextage_class` e destinos existentes são recusados.
+
 1. Iniciar o PostgreSQL local isolado e executar a suíte de recuperação fictícia:
    ```powershell
    ./scripts/start-local-database.ps1
@@ -83,11 +85,11 @@ Para validar a mecânica de cópia, recusa de destinos inseguros e integridade d
 Executar somente após autorização específica de Cristian para o ambiente alvo, usando credenciais em variáveis de sessão/ambiente (nunca em logs ou Git):
 
 - [ ] **1. Pré-voo e identificação**: registrar rótulo explícito da origem e do destino isolado novo (confirmando que não é desenvolvimento, `GachaManagement` nem ambiente em uso). Confirmar versão do commit/imagem e listar `app.schema_migrations` da origem.
-- [ ] **2. Cópia da origem sem alteração**: gerar exportação do banco de origem (conexão direta recomendada) para arquivo datado e validar leitura estrutural com `pg_restore --list` antes de mover para o destino protegido.
+- [ ] **2. Cópia da origem sem alteração**: gerar exportação do banco de origem (conexão direta recomendada) para arquivo datado e validar leitura estrutural com `pg_restore --list` antes de mover para o destino protegido. Usar `pg_dump -n app` para excluir schemas gerenciados como `auth`, `storage` e `realtime`.
 - [ ] **3. Guarda protegida**: armazenar a cópia no destino protegido aprovado (criptografada e com acesso restrito a Cristian), mantendo a retenção mínima de 7 dias sem apagar a última cópia válida anterior.
 - [ ] **4. Preparação do destino isolado novo**: provisionar banco/instância isolada vazia (ou projeto de ensaio autorizado). Confirmar que o destino está vazio antes da restauração.
-- [ ] **5. Restauração controlada**: restaurar o arquivo no destino isolado com interrupção imediata em erro (`--exit-on-error`). Confirmar que `app.schema_migrations` no destino corresponde exatamente ao esperado pela versão da API.
-- [ ] **6. Reconciliação de Auth e configurações isoladas**: configurar variáveis externas da API apontando para o destino isolado e para o projeto Auth de ensaio (sem usar segredos reais em ambiente de teste). Verificar `disable_signup=true` e URLs de redirecionamento permitidas. Caso os usuários de Auth sejam novos no destino isolado, registrar o procedimento de reconciliação de `app.access_profiles.user_id` para a identidade de teste.
+- [ ] **5. Restauração controlada**: restaurar o arquivo no destino isolado com interrupção imediata em erro (`--exit-on-error`). Confirmar que `app.schema_migrations` no destino corresponde exatamente ao esperado pela versão da API. Antes de restaurar, validar as permissões e roles esperadas pelas migrações iniciais no destino; usar `pg_restore -n app --exit-on-error` para restringir a restauração ao schema `app`.
+- [ ] **6. Reconciliação de Auth e configurações isoladas**: configurar variáveis externas da API apontando para o destino isolado e para o projeto Auth de ensaio (sem usar segredos reais em ambiente de teste). Verificar `disable_signup=true` e URLs de redirecionamento permitidas. Caso os usuários de Auth sejam novos no destino isolado, registrar o procedimento de reconciliação de `app.access_profiles.user_id` para os novos UUIDs de Auth das identidades de teste. Verificar também a consistência de `role`, `student_id` e eventuais registros pendentes em `app.student_invitations`.
 - [ ] **7. Conferência funcional mínima pós-restauração**:
   - Comparar contagem de registros nas 13 tabelas do schema `app` entre origem e destino isolado.
   - Verificar `GET /api/health/live` (200) e `GET /api/health/ready` (200 sem expor connection string).
