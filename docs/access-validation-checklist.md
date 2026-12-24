@@ -22,7 +22,7 @@ Roteiro objetivo para executar e concluir a **issue #2** (`E4/B4 — Alinhar env
 
 - Conferir o projeto Supabase correto, confirmando `disable_signup=true`, provedor de e-mail habilitado e confirmação de e-mail ativa.
 - Conferir as URLs de redirecionamento configuradas para ativação e recuperação no piloto.
-- Conferir as restrições atuais do SMTP padrão do Supabase (envio restrito a endereços autorizados da equipe do projeto e limite de duas mensagens por hora).
+- Antes de executar qualquer envio real, reconferir na documentação e na configuração vigentes do SMTP padrão do Supabase se continuam válidos o limite de duas mensagens por hora e a restrição a endereços autorizados da equipe do projeto.
 - Registrar o estado observado sem alterar configurações durante esta etapa.
 
 ### 2. Alinhamento da solução de envio e destinatários
