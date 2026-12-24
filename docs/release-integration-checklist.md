@@ -79,7 +79,7 @@ Executar somente após autorização específica para o ambiente hospedado de av
 - [ ] **Isolamento entre papéis:** confirmar que conta `student` não acessa endpoints nem dados administrativos de `teacher` (ex.: cadastro, convites, acervo completo, outros alunos) e recebe `403` quando sem permissão ou sem perfil ativo em `app.access_profiles`.
 - [ ] **Proteção contra metadados editáveis:** confirmar que `role`/`user_metadata` editáveis no Auth não concedem acesso na API.
 - [ ] **Isolamento no PostgreSQL (RLS e privilégios):** confirmar que o schema `app` e suas tabelas não possuem `USAGE` ou políticas públicas para `anon`/`authenticated`.
-- [ ] **Falha de envio de convite:** confirmar que erro após início do envio marca `needs_review`, informa claramente a professora e não reenvia automaticamente nem concede acesso indevido; ausência de `Supabase__SecretKey` bloqueia antes de registrar tentativa.
+- [ ] **Falha de envio de convite:** verificar que, após erro iniciado o envio, marcar `needs_review` depende de atualização no banco; se ela falhar (por exemplo, por indisponibilidade), o convite pode permanecer `pending` sem confirmação de envio ou vínculo. Identificar e revisar manualmente tentativas `pending` sem confirmação, consultando o provedor e o vínculo de acesso antes de decidir qualquer ação, sem reenvio automático. Confirmar que não há concessão indevida de acesso e que a ausência de `Supabase__SecretKey` bloqueia antes de registrar tentativa.
 - [ ] **Saída e expiração de sessão:** confirmar descarte de estado/formulários ao sair ou trocar de conta, ocultação de conteúdo protegido em falha de saída e comportamento seguro na renovação de token após `401`.
 
 ### 3.4 Disponibilidade, latência, observabilidade e recuo
