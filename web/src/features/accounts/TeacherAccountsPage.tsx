@@ -67,9 +67,9 @@ export function TeacherAccountsPage({
           setLoading(false)
         }
       })
-      .catch(() => {
+      .catch((cause) => {
         if (!controller.signal.aborted) {
-          setError('Não foi possível carregar seus alunos. Tente novamente.')
+          setError(errorMessage(cause))
           setLoading(false)
         }
       })

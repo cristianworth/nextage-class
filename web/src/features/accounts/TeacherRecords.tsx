@@ -86,8 +86,8 @@ export function TeacherRecordForm({
     const controller = new AbortController()
     pilotRequest(client, profile.userId, '/api/catalog', { signal: controller.signal })
       .then((data) => setCatalog(catalogSchema.parse(data)))
-      .catch(() => {
-        if (!controller.signal.aborted) setError('Não foi possível carregar o acervo.')
+      .catch((cause) => {
+        if (!controller.signal.aborted) setError(errorMessage(cause))
       })
     return () => controller.abort()
   }, [client, profile.userId])
@@ -325,8 +325,8 @@ export function TeacherHistoryPage({
     const controller = new AbortController()
     pilotRequest(client, profile.userId, '/api/lesson-records', { signal: controller.signal })
       .then((data) => setRecords(pilotRecordsSchema.parse(data)))
-      .catch(() => {
-        if (!controller.signal.aborted) setError('Não foi possível carregar o histórico.')
+      .catch((cause) => {
+        if (!controller.signal.aborted) setError(errorMessage(cause))
       })
     return () => controller.abort()
   }, [client, profile.userId])

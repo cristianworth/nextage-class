@@ -7,6 +7,7 @@ import { formatDate, hasLessonEnded, hasLessonStarted, lessonTime } from '../../
 import {
   blockSchema,
   bookSchema,
+  errorMessage,
   lessonSchema,
   materialSchema,
   seriesSchema,
@@ -61,6 +62,7 @@ export function TeacherSchedulePage({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
@@ -69,7 +71,7 @@ export function TeacherSchedulePage({
   }, [])
   useEffect(() => {
     const controller = new AbortController()
-    setSchedule(undefined)
+    setRefreshing(true)
     setError('')
     setNotice('')
     Promise.all([
@@ -90,8 +92,11 @@ export function TeacherSchedulePage({
           )
         }
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setError('Não foi possível carregar sua agenda.')
+      .catch((cause) => {
+        if (!controller.signal.aborted) setError(errorMessage(cause))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRefreshing(false)
       })
     return () => controller.abort()
   }, [client, profile.userId, refresh])
@@ -114,7 +119,7 @@ export function TeacherSchedulePage({
     setNotice(message)
   }
 
-  if (error)
+  if (error && !schedule)
     return (
       <div className="panel">
         <FormError message={error} />
@@ -146,7 +151,8 @@ export function TeacherSchedulePage({
       : undefined
 
   return (
-    <section aria-label="Agenda da professora">
+    <section aria-label="Agenda da professora" aria-busy={refreshing}>
+      <FormError message={error} />
       {notice && (
         <p className="auth-notice" role="status">
           {notice}

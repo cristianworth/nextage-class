@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
-import { bookSchema, materialSchema } from '../../domain/models'
+import { bookSchema, errorMessage, materialSchema } from '../../domain/models'
 import type { Book, Material } from '../../domain/models'
 import { pilotRequest } from '../../data/pilot-client'
 import type { AccessProfile } from '../../data/pilot-client'
@@ -38,9 +38,9 @@ export function TeacherCatalogPage({
         const valid = catalogSchema.parse(data)
         if (!controller.signal.aborted) setCatalog(valid)
       })
-      .catch(() => {
+      .catch((cause) => {
         if (!controller.signal.aborted)
-          setError('Não foi possível carregar seu acervo. Tente novamente.')
+          setError(errorMessage(cause))
       })
     return () => controller.abort()
   }, [client, profile.userId, refresh])
