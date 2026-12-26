@@ -57,11 +57,12 @@ builder.Services.AddScoped<StudentLibraryStore>();
 builder.Services.AddScoped<StudentInvitationService>();
 builder.Services.AddSingleton<IInvitationProvider, SupabaseInvitationProvider>();
 
+var contentSecurityPolicy = SecurityHeaders.BuildContentSecurityPolicy(builder.Configuration["Supabase:Url"]);
 var app = builder.Build();
 app.UseExceptionHandler();
 app.Use(async (context, next) =>
 {
-    context.Response.Headers.CacheControl = "no-store";
+    SecurityHeaders.Apply(context.Response.Headers, contentSecurityPolicy);
     await next();
 });
 if (Directory.Exists(app.Environment.WebRootPath))
