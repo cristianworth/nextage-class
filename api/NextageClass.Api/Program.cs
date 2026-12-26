@@ -7,6 +7,7 @@ using NextageClass.Api.Infrastructure;
 using NextageClass.Api.Scheduling;
 using NextageClass.Api.Students;
 using Npgsql;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 var connectionString = builder.Configuration.GetConnectionString("NextageClass");
@@ -27,6 +28,21 @@ builder.AddSupabaseAccess();
 builder.Services.AddHealthChecks()
     .AddCheck<PostgresHealthCheck>("postgres", timeout: TimeSpan.FromSeconds(5));
 builder.Services.AddProblemDetails();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        var seconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+            ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)) : 60;
+        context.HttpContext.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await Results.Problem(statusCode: 429, title: "Muitas tentativas em sequência. Aguarde um instante antes de tentar novamente.")
+            .ExecuteAsync(context.HttpContext);
+    };
+    options.AddPolicy("student-requests-write", context => UserLimit(context, 15));
+    options.AddPolicy("student-availability", context => UserLimit(context, 60));
+    options.AddPolicy("invitations-write", context => UserLimit(context, 10));
+});
 builder.Services.AddExceptionHandler<ApiFailureHandler>();
 builder.Services.AddScoped<StudentStore>();
 builder.Services.AddScoped<CatalogStore>();
@@ -52,6 +68,7 @@ if (Directory.Exists(app.Environment.WebRootPath))
     app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapHealthChecks("/api/health/live", new HealthCheckOptions
 {
@@ -69,8 +86,8 @@ app.MapGet("/api/student/library", async (CurrentAccess current, StudentLibraryS
     await store.ReadAsync((await current.GetAsync())?.StudentId, cancellationToken)).RequireAuthorization("Student");
 var studentRequests = app.MapGroup("/api/student/requests").RequireAuthorization("Student");
 studentRequests.MapGet("", async (CurrentAccess current, StudentRequestStore store, CancellationToken ct) => await store.ListAsync((await current.GetAsync())?.StudentId, ct));
-studentRequests.MapGet("/availability", async (string kind, DateOnly date, DateOnly? endDate, CurrentAccess current, StudentRequestStore store, CancellationToken ct) => await store.AvailableAsync((await current.GetAsync())?.StudentId, kind, date, endDate, ct));
-studentRequests.MapPost("", async (StudentRequestInput input, CurrentAccess current, StudentRequestStore store, CancellationToken ct) => await store.SubmitAsync((await current.GetAsync())?.StudentId, input, ct));
+studentRequests.MapGet("/availability", async (string kind, DateOnly date, DateOnly? endDate, CurrentAccess current, StudentRequestStore store, CancellationToken ct) => await store.AvailableAsync((await current.GetAsync())?.StudentId, kind, date, endDate, ct)).RequireRateLimiting("student-availability");
+studentRequests.MapPost("", async (StudentRequestInput input, CurrentAccess current, StudentRequestStore store, CancellationToken ct) => await store.SubmitAsync((await current.GetAsync())?.StudentId, input, ct)).RequireRateLimiting("student-requests-write");
 var teacherRequests = app.MapGroup("/api/teacher/requests").RequireAuthorization("Teacher");
 teacherRequests.MapGet("", (TeacherRequestStore store, CancellationToken ct) => store.ListAsync(ct));
 teacherRequests.MapPost("/{id}/decision", (string id, RequestDecisionInput input, TeacherRequestStore store, CancellationToken ct) => store.DecideAsync(id, input.Decision, ct));
@@ -114,7 +131,7 @@ students.MapPost("", async (StudentInput input, StudentStore store, Cancellation
 students.MapPut("/{studentId}", async (string studentId, StudentInput input, StudentStore store, CancellationToken cancellationToken) =>
     Results.Ok(await store.UpdateAsync(studentId, input, cancellationToken)));
 students.MapPost("/{studentId}/invitation", async (string studentId, InvitationInput input, StudentInvitationService service, CancellationToken cancellationToken) =>
-    Results.Ok(await service.InviteAsync(studentId, input, cancellationToken)));
+    Results.Ok(await service.InviteAsync(studentId, input, cancellationToken))).RequireRateLimiting("invitations-write");
 app.MapGet("/api/invitations", async (StudentInvitationService service, CancellationToken cancellationToken) => await service.ListAsync(cancellationToken)).RequireAuthorization("Teacher");
 app.MapFallback(async context =>
 {
@@ -136,6 +153,15 @@ app.MapFallback(async context =>
     await context.Response.SendFileAsync(index);
 });
 app.Run();
+
+static RateLimitPartition<string> UserLimit(HttpContext context, int limit) =>
+    RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? "anonymous", _ => new FixedWindowRateLimiterOptions
+    {
+        PermitLimit = limit,
+        Window = TimeSpan.FromMinutes(1),
+        QueueLimit = 0,
+        AutoReplenishment = true
+    });
 
 static Task WriteHealthResponse(HttpContext context, HealthReport report) =>
     context.Response.WriteAsJsonAsync(new
