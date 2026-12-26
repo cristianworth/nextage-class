@@ -59,7 +59,7 @@ jobs:
       NEXTAGE_TEST_CONNECTION: Host=localhost;Port=5432;Database=nextage_test;Username=nextage_test;Password=nextage_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - name: Wait for PostgreSQL
