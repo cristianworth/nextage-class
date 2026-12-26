@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 
@@ -64,7 +66,7 @@ public sealed class SecurityHeadersTests
         }
     }
 
-    private static void AssertSecurityHeaders(HttpResponseMessage response)
+    internal static void AssertSecurityHeaders(HttpResponseMessage response)
     {
         Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
@@ -85,5 +87,28 @@ public sealed class SecurityHeadersTests
             if (webRoot is not null)
                 builder.UseWebRoot(webRoot);
         }
+    }
+}
+
+[Collection("ApiDatabase")]
+public sealed class SecurityHeadersApiFailureTests(AccessDatabase database)
+{
+    [Fact]
+    public async Task ApiFailureBadRequestEmitsSecurityHeaders()
+    {
+        var teacherId = await database.AddTeacherAsync();
+        await using var application = new AccountAccessTests.AccessApplication(database.Connection);
+        using var client = application.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", application.Token(teacherId.ToString()));
+
+        using var response = await client.PostAsJsonAsync("/api/students", new
+        {
+            name = "",
+            level = "A1",
+            startDate = "2026-10-25"
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        SecurityHeadersTests.AssertSecurityHeaders(response);
     }
 }

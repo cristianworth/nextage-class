@@ -59,12 +59,16 @@ builder.Services.AddSingleton<IInvitationProvider, SupabaseInvitationProvider>()
 
 var contentSecurityPolicy = SecurityHeaders.BuildContentSecurityPolicy(builder.Configuration["Supabase:Url"]);
 var app = builder.Build();
-app.UseExceptionHandler();
 app.Use(async (context, next) =>
 {
-    SecurityHeaders.Apply(context.Response.Headers, contentSecurityPolicy);
+    context.Response.OnStarting(() =>
+    {
+        SecurityHeaders.Apply(context.Response.Headers, contentSecurityPolicy);
+        return Task.CompletedTask;
+    });
     await next();
 });
+app.UseExceptionHandler();
 if (Directory.Exists(app.Environment.WebRootPath))
     app.UseStaticFiles();
 app.UseAuthentication();
