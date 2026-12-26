@@ -387,6 +387,7 @@ test('history keeps long record content inside its card', async ({ page }) => {
   const longText = 'A'.repeat(320)
   const entry = {
     id: 'record-long',
+    revision: 1,
     lessonId: 'lesson-long',
     studentName: person.name,
     level: 'A1',
@@ -748,4 +749,60 @@ test('desktop and mobile access forms and student cards fit the screen', async (
   await page.getByRole('button', { name: 'Novo aluno' }).click()
   await assertFits(page)
   await page.screenshot({ path: testInfo.outputPath('student-form-mobile.png'), fullPage: true })
+})
+
+test('record conflict preserves the draft until an explicit confirmed reload', async ({ page }) => {
+  await mockServices(page)
+  const entry = {
+    id: 'record-conflict',
+    lessonId: 'lesson-conflict',
+    revision: 1,
+    studentName: person.name,
+    level: 'A1',
+    attendance: 'attended',
+    content: 'Original',
+    reason: '',
+    homework: { description: 'Original homework', correctedAt: null },
+    courseProgress: null,
+    materialSnapshot: null,
+    createdAt: person.createdAt,
+    updatedAt: person.createdAt,
+    lesson: {
+      id: 'lesson-conflict',
+      studentId: person.id,
+      date: '2026-10-26',
+      hour: 10,
+      createdAt: person.createdAt,
+    },
+  }
+  let posts = 0
+  await page.route('**/api/lesson-records', (route) => {
+    if (route.request().method() === 'POST') {
+      posts++
+      expect(route.request().postDataJSON().expectedRevision).toBe(1)
+      return route.fulfill({ status: 409, json: { title: 'Registro alterado' } })
+    }
+    return route.fulfill({
+      json: [posts ? { ...entry, revision: 2, content: 'Versão atual' } : entry],
+    })
+  })
+  await page.goto('/')
+  await login(page)
+  await page.getByRole('button', { name: 'Histórico', exact: true }).click()
+  await page.getByRole('button', { name: /Editar registro de/ }).click()
+  await page.getByLabel('Conteúdo trabalhado').fill('Meu rascunho')
+  await page.getByLabel('Homework passado').fill('Minha tarefa')
+  await page.getByRole('button', { name: 'Salvar registro' }).click()
+  await expect(
+    page.getByText('Este registro mudou em outra aba. Seu rascunho continua aqui.'),
+  ).toBeVisible()
+  await expect(page.getByLabel('Conteúdo trabalhado')).toHaveValue('Meu rascunho')
+  await expect(page.getByLabel('Homework passado')).toHaveValue('Minha tarefa')
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await page.getByRole('button', { name: 'Recarregar versão mais recente' }).click()
+  await expect(page.getByLabel('Conteúdo trabalhado')).toHaveValue('Meu rascunho')
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Recarregar versão mais recente' }).click()
+  await expect(page.getByLabel('Conteúdo trabalhado')).toHaveValue('Versão atual')
+  expect(posts).toBe(1)
 })

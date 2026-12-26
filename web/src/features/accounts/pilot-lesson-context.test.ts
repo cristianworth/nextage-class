@@ -12,6 +12,7 @@ const lesson = (id: string, studentId: string, date: string, hour: number): Less
 })
 const record = (target: Lesson, attendance: PilotRecord['attendance']): PilotRecord => ({
   id: target.id,
+  revision: 1,
   lessonId: target.id,
   studentName: 'Aluno',
   level: 'A1',

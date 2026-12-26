@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using NextageClass.Api.Catalog;
+using NextageClass.Api.Infrastructure;
 using NextageClass.Api.Scheduling;
 using Npgsql;
 using TestApplication = NextageClass.Api.Tests.AccountAccessTests.AccessApplication;
@@ -24,14 +25,28 @@ public sealed class LessonRecordTests(AccessDatabase database)
         created.EnsureSuccessStatusCode();
         var series = Assert.Single((await created.Content.ReadFromJsonAsync<ScheduleData>())!.Series, item => item.StudentId == student);
         var id = $"weekly/{series.Id}/0";
-        var invalid = await client.PostAsJsonAsync("/api/lesson-records", new { lessonId = id, attendance = "attended", content = " ", reason = "" });
+        var invalid = await client.PostAsJsonAsync("/api/lesson-records", new { expectedRevision = 0, lessonId = id, attendance = "attended", content = " ", reason = "" });
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         Assert.DoesNotContain((await client.GetFromJsonAsync<ScheduleData>("/api/agenda"))!.Lessons, item => item.Id == id);
-        var command = new { lessonId = id, attendance = "student-absent", content = "", reason = "" };
-        var results = await Task.WhenAll(client.PostAsJsonAsync("/api/lesson-records", command), client.PostAsJsonAsync("/api/lesson-records", command));
-        Assert.All(results, response => response.EnsureSuccessStatusCode());
+        var command = new { expectedRevision = 0, lessonId = id, attendance = "student-absent", content = "", reason = "" };
+        var results = await Task.WhenAll(client.PostAsJsonAsync("/api/lesson-records", command), client.PostAsJsonAsync("/api/lesson-records", new { expectedRevision = 0, lessonId = id, attendance = "student-absent", content = "Outro", reason = "" }));
+        Assert.Single(results, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Single(results, response => response.StatusCode == HttpStatusCode.Conflict);
         var history = (await client.GetFromJsonAsync<List<LessonRecordData>>("/api/lesson-records"))!;
-        Assert.Single(history, item => item.LessonId == id);
+        var winner = Assert.Single(history, item => item.LessonId == id);
+        Assert.Equal(1, winner.Revision);
+        foreach (var revision in new int?[] { null, -1 })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/lesson-records", new { lessonId = id, attendance = "attended", content = "changed", expectedRevision = revision })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/lesson-records", new { lessonId = id, attendance = "attended", content = "changed" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/lesson-records", new { lessonId = id, attendance = "attended", content = "changed", expectedRevision = 0 })).StatusCode);
+        var edits = await Task.WhenAll(
+            client.PostAsJsonAsync("/api/lesson-records", new { lessonId = id, attendance = "attended", content = "first", expectedRevision = winner.Revision }),
+            client.PostAsJsonAsync("/api/lesson-records", new { lessonId = id, attendance = "attended", content = "second", expectedRevision = winner.Revision }));
+        Assert.Single(edits, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Single(edits, response => response.StatusCode == HttpStatusCode.Conflict);
+        var latest = Assert.Single((await client.GetFromJsonAsync<List<LessonRecordData>>("/api/lesson-records"))!, item => item.LessonId == id);
+        Assert.Equal(2, latest.Revision);
+        Assert.Contains(latest.Content, new[] { "first", "second" });
         Assert.Single((await client.GetFromJsonAsync<ScheduleData>("/api/agenda"))!.Lessons, item => item.Id == id);
     }
 
@@ -62,7 +77,7 @@ public sealed class LessonRecordTests(AccessDatabase database)
         materialResponse.EnsureSuccessStatusCode();
         var material = (await materialResponse.Content.ReadFromJsonAsync<MaterialData>())!;
         database.TrackMaterial(material.Id);
-        var input = new { lessonId = id, attendance = "attended", content = "Studied", reason = "", usedMaterialId = material.Id };
+        var input = new { expectedRevision = 0, lessonId = id, attendance = "attended", content = "Studied", reason = "", usedMaterialId = material.Id };
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/lesson-records", input)).StatusCode);
         clock.Now = new(2026, 10, 6, 14, 54, 0, TimeSpan.Zero);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/lesson-records", input)).StatusCode);
@@ -85,7 +100,7 @@ public sealed class LessonRecordTests(AccessDatabase database)
             changeBook.Parameters.AddWithValue(book.Id);
             await changeBook.ExecuteNonQueryAsync();
         }
-        var edit = await client.PostAsJsonAsync("/api/lesson-records", new { lessonId = id, attendance = "attended", content = "Corrected", reason = "" });
+        var edit = await client.PostAsJsonAsync("/api/lesson-records", new { expectedRevision = original.Revision, lessonId = id, attendance = "attended", content = "Corrected", reason = "" });
         edit.EnsureSuccessStatusCode();
         var edited = Assert.Single((await edit.Content.ReadFromJsonAsync<List<LessonRecordData>>())!, item => item.LessonId == id);
         Assert.Equal(original.Id, edited.Id);
@@ -98,9 +113,9 @@ public sealed class LessonRecordTests(AccessDatabase database)
         otherResponse.EnsureSuccessStatusCode();
         var other = (await otherResponse.Content.ReadFromJsonAsync<MaterialData>())!;
         database.TrackMaterial(other.Id);
-        var incompatible = await client.PostAsJsonAsync("/api/lesson-records", new { lessonId = id, attendance = "attended", content = "Corrected", reason = "", usedMaterialId = other.Id });
+        var incompatible = await client.PostAsJsonAsync("/api/lesson-records", new { expectedRevision = edited.Revision, lessonId = id, attendance = "attended", content = "Corrected", reason = "", usedMaterialId = other.Id });
         Assert.Equal(HttpStatusCode.BadRequest, incompatible.StatusCode);
-        var changedSelection = await client.PostAsJsonAsync("/api/lesson-records", new { lessonId = id, attendance = "attended", content = "Corrected", reason = "", usedMaterialId = material.Id });
+        var changedSelection = await client.PostAsJsonAsync("/api/lesson-records", new { expectedRevision = edited.Revision, lessonId = id, attendance = "attended", content = "Corrected", reason = "", usedMaterialId = material.Id });
         changedSelection.EnsureSuccessStatusCode();
         var replaced = Assert.Single((await changedSelection.Content.ReadFromJsonAsync<List<LessonRecordData>>())!, item => item.LessonId == id);
         Assert.Equal("Changed text", replaced.MaterialSnapshot!.Value.GetProperty("content").GetString());
@@ -111,9 +126,26 @@ public sealed class LessonRecordTests(AccessDatabase database)
         Assert.Equal(edited.Id, reloaded.Id);
         Assert.Equal(edited.Lesson, reloaded.Lesson);
         Assert.Equal("Changed text", reloaded.MaterialSnapshot!.Value.GetProperty("content").GetString());
-        var remove = await client.PostAsJsonAsync("/api/lesson-records", new { lessonId = id, attendance = "student-absent", content = "", reason = "", usedMaterialId = (string?)null });
+        var remove = await client.PostAsJsonAsync("/api/lesson-records", new { expectedRevision = replaced.Revision, lessonId = id, attendance = "student-absent", content = "", reason = "", usedMaterialId = (string?)null });
         remove.EnsureSuccessStatusCode();
         Assert.Null(Assert.Single((await remove.Content.ReadFromJsonAsync<List<LessonRecordData>>())!, item => item.LessonId == id).MaterialSnapshot);
+    }
+
+    [Fact]
+    public async Task RevisionMigrationBackfillsExistingRecordsAndDefaultsNewOnes()
+    {
+        var assembly = typeof(DatabaseMigrations).Assembly;
+        var name = Assert.Single(assembly.GetManifestResourceNames(), item => item.EndsWith("20261107170000_lesson_record_revision.sql"));
+        using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
+        var sql = (await reader.ReadToEndAsync()).Replace("app.lesson_records", "pg_temp.lesson_records");
+        await using var source = NpgsqlDataSource.Create(database.Connection);
+        await using var connection = await source.OpenConnectionAsync();
+        await using var setup = new NpgsqlCommand("CREATE TEMP TABLE lesson_records (id integer); INSERT INTO lesson_records VALUES (1)", connection);
+        await setup.ExecuteNonQueryAsync();
+        await using var migration = new NpgsqlCommand(sql, connection);
+        await migration.ExecuteNonQueryAsync();
+        await using var verify = new NpgsqlCommand("INSERT INTO lesson_records(id) VALUES (2); SELECT array_agg(revision ORDER BY id) FROM lesson_records", connection);
+        Assert.Equal(new[] { 1, 1 }, (int[])(await verify.ExecuteScalarAsync())!);
     }
 
     private sealed class TestClock : TimeProvider

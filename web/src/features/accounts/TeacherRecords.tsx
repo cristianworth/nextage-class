@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
-import { pilotRequest } from '../../data/pilot-client'
+import { pilotRequest, PilotRequestError } from '../../data/pilot-client'
 import type { AccessProfile } from '../../data/pilot-client'
 import {
   ATTENDANCE,
@@ -23,6 +23,7 @@ import { Icon } from '../../shared/Icon'
 const recordSchema = z.object({
   id: z.string(),
   lessonId: z.string(),
+  revision: z.number().int().positive(),
   studentName: z.string(),
   level: z.enum(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']),
   attendance: z.enum(['attended', 'student-absent', 'teacher-absent']),
@@ -46,7 +47,7 @@ export function TeacherRecordForm({
   profile,
   lesson,
   student,
-  record,
+  record: initialRecord,
   suggestedMaterialId,
   onClose,
   onSaved,
@@ -60,6 +61,10 @@ export function TeacherRecordForm({
   onClose: () => void
   onSaved: (records: PilotRecord[]) => void
 }) {
+  const [record, setRecord] = useState(initialRecord)
+  const [baseRevision, setBaseRevision] = useState(initialRecord?.revision ?? 0)
+  const [conflict, setConflict] = useState(false)
+  const [formVersion, setFormVersion] = useState(0)
   const [catalog, setCatalog] = useState<z.infer<typeof catalogSchema>>()
   const [attendance, setAttendance] = useState<PilotRecord['attendance']>(
     record?.attendance ?? 'attended',
@@ -94,6 +99,7 @@ export function TeacherRecordForm({
     try {
       const body = {
         lessonId: lesson.id,
+        expectedRevision: baseRevision,
         attendance,
         content: values.get('content'),
         reason: values.get('reason'),
@@ -107,6 +113,31 @@ export function TeacherRecordForm({
       }
       const result = await pilotRequest(client, profile.userId, '/api/lesson-records', { body })
       onSaved(pilotRecordsSchema.parse(result))
+    } catch (cause) {
+      if (cause instanceof PilotRequestError && cause.status === 409) setConflict(true)
+      setError(errorMessage(cause))
+    } finally {
+      setSaving(false)
+    }
+  }
+  async function reloadRecord() {
+    if (!window.confirm('Recarregar descartará o texto e as alterações deste rascunho. Continuar?'))
+      return
+    setSaving(true)
+    try {
+      const records = pilotRecordsSchema.parse(
+        await pilotRequest(client, profile.userId, '/api/lesson-records'),
+      )
+      const latest = records.find((item) => item.lessonId === lesson.id)
+      setRecord(latest)
+      setBaseRevision(latest?.revision ?? 0)
+      setAttendance(latest?.attendance ?? 'attended')
+      setMaterial(latest?.materialSnapshot ? 'saved' : '')
+      setCompleted(latest?.courseProgress?.completed ?? false)
+      setProgressChanged(false)
+      setFormVersion((value) => value + 1)
+      setConflict(false)
+      setError('')
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
@@ -122,7 +153,7 @@ export function TeacherRecordForm({
         if (!saving) onClose()
       }}
     >
-      <form onSubmit={submit}>
+      <form key={formVersion} onSubmit={submit}>
         <fieldset className="attendance-options">
           <legend>Resultado da aula</legend>
           {Object.entries(ATTENDANCE).map(([value, label]) => (
@@ -259,6 +290,12 @@ export function TeacherRecordForm({
           </p>
         )}
         <FormError message={error} />
+        {conflict && <p>Este registro mudou em outra aba. Seu rascunho continua aqui.</p>}
+        {conflict && (
+          <button type="button" disabled={saving} onClick={reloadRecord}>
+            Recarregar versão mais recente
+          </button>
+        )}
         <div className="form-actions">
           <button className="button" type="button" disabled={saving} onClick={onClose}>
             Cancelar
@@ -460,6 +497,7 @@ export function PilotHomeworkItem({
           recordId: record.id,
           corrected: !homework.correctedAt,
           expectedDescription: homework.description,
+          expectedRevision: record.revision,
         },
       })
       onSaved(pilotRecordsSchema.parse(result))

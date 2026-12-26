@@ -44,7 +44,7 @@ public sealed class StudentLibraryTests(AccessDatabase database)
         var scheduled = await teacher.PostAsJsonAsync("/api/agenda/lessons", new ScheduleLessonInput(student, new(2024, 12, 2), 18, false, null));
         scheduled.EnsureSuccessStatusCode();
         var lesson = Assert.Single((await scheduled.Content.ReadFromJsonAsync<ScheduleData>())!.Lessons, x => x.StudentId == student);
-        var saved = await teacher.PostAsJsonAsync("/api/lesson-records", new { lessonId = lesson.Id, attendance = "attended", content = "PRIVATE D2 NOTE", usedMaterialId = units[0].Id, courseCompleted = true, homework = "D2 homework" });
+        var saved = await teacher.PostAsJsonAsync("/api/lesson-records", new { expectedRevision = 0, lessonId = lesson.Id, attendance = "attended", content = "PRIVATE D2 NOTE", usedMaterialId = units[0].Id, courseCompleted = true, homework = "D2 homework" });
         saved.EnsureSuccessStatusCode();
         var record = Assert.Single((await saved.Content.ReadFromJsonAsync<List<LessonRecordData>>())!, x => x.LessonId == lesson.Id);
         var before = await teacher.GetStringAsync("/api/lesson-records");
@@ -52,7 +52,7 @@ public sealed class StudentLibraryTests(AccessDatabase database)
         Assert.Equal(units[1].Id, own!.Primary.CurrentItemId);
         Assert.Equal("unassigned", (await second.GetFromJsonAsync<StudentLibraryData>("/api/student/library"))!.Primary.Status);
         Assert.Equal(before, await teacher.GetStringAsync("/api/lesson-records"));
-        (await teacher.PostAsJsonAsync("/api/lesson-records", new { lessonId = lesson.Id, attendance = "attended", content = "PRIVATE D2 NOTE", usedMaterialId = units[1].Id, courseCompleted = true, homework = "D2 homework" })).EnsureSuccessStatusCode();
+        (await teacher.PostAsJsonAsync("/api/lesson-records", new { expectedRevision = record.Revision, lessonId = lesson.Id, attendance = "attended", content = "PRIVATE D2 NOTE", usedMaterialId = units[1].Id, courseCompleted = true, homework = "D2 homework" })).EnsureSuccessStatusCode();
         Assert.Equal("finished", (await client.GetFromJsonAsync<StudentLibraryData>("/api/student/library"))!.Primary.Status);
         (await teacher.PutAsJsonAsync($"/api/materials/{units[1].Id}", new MaterialInput("D2 changed", "Edited D2 content", book.Id, 2))).EnsureSuccessStatusCode();
         await SetStudent(student, "A2", book.Id);
