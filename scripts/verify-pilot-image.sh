@@ -55,6 +55,19 @@ check_status GET /api/health/ready 503
 check_status GET /api/session 401
 check_status GET /api/unknown 404
 check_status POST /acesso 404
+
+expected_csp="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://auth.nextage.test; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
+check_security_headers() {
+  local path="$1" headers
+  headers=$(curl -sS -D - -o /dev/null "$base$path" | tr -d '\r')
+  printf '%s\n' "$headers" | grep -iqFx 'x-content-type-options: nosniff'
+  printf '%s\n' "$headers" | grep -iqFx 'x-frame-options: DENY'
+  printf '%s\n' "$headers" | grep -iqFx 'referrer-policy: no-referrer'
+  printf '%s\n' "$headers" | grep -iqFx 'permissions-policy: camera=(), microphone=(), geolocation=()'
+  printf '%s\n' "$headers" | grep -iqFx "content-security-policy: $expected_csp"
+}
+check_security_headers /
+check_security_headers /api/session
 curl -fsS "$base/" | grep -q '<div id="root">'
 test "$(docker exec "$container" id -u)" != 0
 if missing_config=$(docker run --rm -e Supabase__Url='https://auth.nextage.test' "$image" 2>&1); then
