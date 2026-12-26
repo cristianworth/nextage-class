@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@fission-ai/openspec": "1.14.3",
-    "prettier": "3.9.10",
+    "prettier": "3.10.3",
     "supabase": "2.122.0"
   }
 }
