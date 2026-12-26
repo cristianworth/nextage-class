@@ -59,7 +59,7 @@ public sealed class StudentOverviewTests(AccessDatabase database)
         var past = await teacher.PostAsJsonAsync("/api/agenda/lessons", new ScheduleLessonInput(student, new(2026, 11, 2), 15, false, null));
         past.EnsureSuccessStatusCode();
         var pastLesson = Assert.Single((await past.Content.ReadFromJsonAsync<ScheduleData>())!.Lessons, item => item.StudentId == student);
-        (await teacher.PostAsJsonAsync("/api/lesson-records", new { lessonId = pastLesson.Id, attendance = "attended", content = "PRIVATE_NOTES", usedMaterialId = material.Id, homework = "Shared task" })).EnsureSuccessStatusCode();
+        (await teacher.PostAsJsonAsync("/api/lesson-records", new { expectedRevision = 0, lessonId = pastLesson.Id, attendance = "attended", content = "PRIVATE_NOTES", usedMaterialId = material.Id, homework = "Shared task" })).EnsureSuccessStatusCode();
         var start = new DateOnly(2030, 1, 7);
         var scheduled = await teacher.PostAsJsonAsync("/api/agenda/lessons", new ScheduleLessonInput(student, start, 18, true, null));
         scheduled.EnsureSuccessStatusCode();

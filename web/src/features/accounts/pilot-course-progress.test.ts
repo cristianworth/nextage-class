@@ -14,6 +14,7 @@ describe('continuidade conectada do piloto', () => {
     const input = [
       {
         id: 'record',
+        revision: 1,
         lessonId: state.lessons[0].id,
         studentName: 'Aluno',
         level: snapshot.level,
@@ -65,6 +66,7 @@ describe('continuidade conectada do piloto', () => {
     state = saveLessonRecord(state, 'meeting-0', { ...input, content: 'Correção antiga' }, now)
     const records: PilotRecord[] = state.records.map((record) => ({
       ...record,
+      revision: 1,
       lesson: state.lessons.find((lesson) => lesson.id === record.lessonId)!,
       materialSnapshot: record.materialSnapshot ?? null,
       homework: record.homework ?? null,

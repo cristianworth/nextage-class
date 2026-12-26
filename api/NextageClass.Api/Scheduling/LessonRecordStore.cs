@@ -5,12 +5,12 @@ using NpgsqlTypes;
 
 namespace NextageClass.Api.Scheduling;
 
-public sealed record LessonRecordInput(string LessonId, string Attendance, string? Content, string? Reason, JsonElement UsedMaterialId, JsonElement Homework, JsonElement CourseCompleted);
+public sealed record LessonRecordInput(string LessonId, string Attendance, string? Content, string? Reason, JsonElement UsedMaterialId, JsonElement Homework, JsonElement CourseCompleted, int? ExpectedRevision);
 public sealed record HomeworkData(string Description, DateTime? CorrectedAt);
 public sealed record CourseProgressData(bool Completed, JsonElement? Next);
-public sealed record HomeworkCorrectionInput(string RecordId, bool Corrected, string ExpectedDescription);
+public sealed record HomeworkCorrectionInput(string RecordId, bool Corrected, string ExpectedDescription, int? ExpectedRevision);
 public sealed record LessonRecordData(string Id, string LessonId, string StudentName, string Level, string Attendance,
-    string Content, string Reason, JsonElement? MaterialSnapshot, DateTime CreatedAt, DateTime UpdatedAt, ScheduleLesson Lesson, HomeworkData? Homework = null, CourseProgressData? CourseProgress = null);
+    string Content, string Reason, JsonElement? MaterialSnapshot, DateTime CreatedAt, DateTime UpdatedAt, ScheduleLesson Lesson, int Revision, HomeworkData? Homework = null, CourseProgressData? CourseProgress = null);
 
 public sealed class LessonRecordStore(NpgsqlDataSource source, TimeProvider clock)
 {
@@ -24,6 +24,7 @@ public sealed class LessonRecordStore(NpgsqlDataSource source, TimeProvider cloc
 
     public async Task<List<LessonRecordData>> SaveAsync(LessonRecordInput input, CancellationToken cancellationToken)
     {
+        if (input.ExpectedRevision is null or < 0) throw new ApiFailure(400, "Informe uma revisão válida.");
         if (input.Attendance is not ("attended" or "student-absent" or "teacher-absent"))
             throw new ApiFailure(400, "Selecione um resultado válido para a aula.");
         var content = (input.Content ?? "").Trim();
@@ -51,6 +52,8 @@ public sealed class LessonRecordStore(NpgsqlDataSource source, TimeProvider cloc
             throw new ApiFailure(400, "Você pode lançar a aula somente após seu término, no horário de Brasília.");
         var student = schedule.Students.Single(item => item.Id == lesson.StudentId);
         var previous = (await ReadAsync(connection, transaction, cancellationToken)).Find(item => item.LessonId == lesson.Id);
+        if (input.ExpectedRevision != (previous?.Revision ?? 0))
+            throw new ApiFailure(409, "O registro mudou em outra aba. Recarregue antes de salvar.");
         var level = previous?.Level ?? student.Level;
         var description = submittedHomework ?? previous?.Homework?.Description ?? "";
         var correctedAt = description == previous?.Homework?.Description ? previous.Homework.CorrectedAt : null;
@@ -123,7 +126,7 @@ public sealed class LessonRecordStore(NpgsqlDataSource source, TimeProvider cloc
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11,$12)
             ON CONFLICT (lesson_id) DO UPDATE SET attendance=EXCLUDED.attendance,content=EXCLUDED.content,
                 reason=EXCLUDED.reason,material_snapshot=EXCLUDED.material_snapshot,updated_at=EXCLUDED.updated_at,
-                homework_description=EXCLUDED.homework_description,homework_corrected_at=EXCLUDED.homework_corrected_at,course_progress=EXCLUDED.course_progress
+                homework_description=EXCLUDED.homework_description,homework_corrected_at=EXCLUDED.homework_corrected_at,course_progress=EXCLUDED.course_progress,revision=app.lesson_records.revision+1
             """, connection, transaction))
         {
             save.Parameters.AddWithValue(lesson.Id);
@@ -147,15 +150,17 @@ public sealed class LessonRecordStore(NpgsqlDataSource source, TimeProvider cloc
 
     public async Task<List<LessonRecordData>> CorrectHomeworkAsync(HomeworkCorrectionInput input, CancellationToken cancellationToken)
     {
+        if (input.ExpectedRevision is null or < 0) throw new ApiFailure(400, "Informe uma revisão válida.");
         await using var connection = await source.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using (var gate = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended('nextage-class:teacher-schedule', 0))", connection, transaction))
             await gate.ExecuteNonQueryAsync(cancellationToken);
         var previous = (await ReadAsync(connection, transaction, cancellationToken)).Find(item => item.Id == input.RecordId);
+        if (input.ExpectedRevision != previous?.Revision) throw new ApiFailure(409, "O registro mudou em outra aba. Atualize antes de corrigir.");
         if (previous?.Homework is null) throw new ApiFailure(404, "Este homework não foi encontrado.");
         if (previous.Homework.Description != input.ExpectedDescription) throw new ApiFailure(409, "O homework mudou em outra aba. Atualize antes de corrigir.");
         var now = clock.GetUtcNow().UtcDateTime;
-        await using (var update = new NpgsqlCommand("UPDATE app.lesson_records SET homework_corrected_at=$2,updated_at=$3 WHERE id=$1", connection, transaction))
+        await using (var update = new NpgsqlCommand("UPDATE app.lesson_records SET homework_corrected_at=$2,updated_at=$3,revision=revision+1 WHERE id=$1", connection, transaction))
         {
             update.Parameters.AddWithValue(input.RecordId);
             update.Parameters.AddWithValue(NpgsqlDbType.TimestampTz, input.Corrected ? now : DBNull.Value);
@@ -171,7 +176,7 @@ public sealed class LessonRecordStore(NpgsqlDataSource source, TimeProvider cloc
     {
         const string sql = """
             SELECT r.id,r.lesson_id,r.student_name,r.level,r.attendance,r.content,r.reason,r.material_snapshot::text,r.created_at,r.updated_at,
-                l.student_id,l.lesson_date,l.hour,l.created_at,l.series_id,l.occurrence_index,l.rescheduled_at,r.homework_description,r.homework_corrected_at,r.course_progress::text
+                l.student_id,l.lesson_date,l.hour,l.created_at,l.series_id,l.occurrence_index,l.rescheduled_at,r.homework_description,r.homework_corrected_at,r.course_progress::text,r.revision
             FROM app.lesson_records r JOIN app.schedule_lessons l ON l.id=r.lesson_id ORDER BY l.lesson_date DESC,l.hour DESC,r.id
             """;
         await using var command = new NpgsqlCommand(sql, connection, transaction);
@@ -183,7 +188,7 @@ public sealed class LessonRecordStore(NpgsqlDataSource source, TimeProvider cloc
                 reader.IsDBNull(14) ? null : reader.GetString(14), reader.IsDBNull(15) ? null : reader.GetInt32(15), reader.IsDBNull(16) ? null : reader.GetDateTime(16));
             JsonElement? snapshot = reader.IsDBNull(7) ? null : JsonSerializer.Deserialize<JsonElement>(reader.GetString(7));
             records.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
-                reader.GetString(5), reader.GetString(6), snapshot, reader.GetDateTime(8), reader.GetDateTime(9), lesson,
+                reader.GetString(5), reader.GetString(6), snapshot, reader.GetDateTime(8), reader.GetDateTime(9), lesson, reader.GetInt32(20),
                 reader.GetString(17).Length == 0 ? null : new HomeworkData(reader.GetString(17), reader.IsDBNull(18) ? null : reader.GetDateTime(18)),
                 reader.IsDBNull(19) ? null : JsonSerializer.Deserialize<CourseProgressData>(reader.GetString(19), new JsonSerializerOptions(JsonSerializerDefaults.Web))));
         }

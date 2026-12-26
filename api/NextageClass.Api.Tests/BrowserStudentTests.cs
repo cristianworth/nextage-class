@@ -43,7 +43,7 @@ public sealed class BrowserStudentTests(AccessDatabase database, ITestOutputHelp
         support.EnsureSuccessStatusCode();
         var supportMaterial = (await support.Content.ReadFromJsonAsync<MaterialData>())!;
         database.TrackMaterial(supportMaterial.Id);
-        var entry = await client.PostAsJsonAsync("/api/lesson-records", new { lessonId = pastLesson.Id, attendance = "attended", content = "PRIVATE_STUDENT_NOTE", usedMaterialId = supportMaterial.Id, homework = marker + " homework" });
+        var entry = await client.PostAsJsonAsync("/api/lesson-records", new { expectedRevision = 0, lessonId = pastLesson.Id, attendance = "attended", content = "PRIVATE_STUDENT_NOTE", usedMaterialId = supportMaterial.Id, homework = marker + " homework" });
         entry.EnsureSuccessStatusCode();
         var future = await client.PostAsJsonAsync("/api/agenda/lessons", new ScheduleLessonInput(studentId, new DateOnly(2035, 1, 1), layout == "desktop" ? 7 : 8, false, null));
         future.EnsureSuccessStatusCode();
