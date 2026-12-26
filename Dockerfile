@@ -8,7 +8,7 @@ ARG VITE_SUPABASE_PUBLISHABLE_KEY
 ENV VITE_APP_MODE=pilot
 RUN test -n "$VITE_SUPABASE_URL" && test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" && npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.402 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101 AS build
 WORKDIR /src
 COPY global.json ./
 COPY api/ api/
