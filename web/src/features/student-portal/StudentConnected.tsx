@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { pilotRequest } from '../../data/pilot-client'
 import type { AccessProfile } from '../../data/pilot-client'
-import { lessonSchema, requestInputSchema, studentSchema } from '../../domain/models'
+import { errorMessage, lessonSchema, requestInputSchema, studentSchema } from '../../domain/models'
 import { FormError } from '../../shared/Modal'
 import { StudentPortal } from './StudentPortal'
 
@@ -116,9 +116,9 @@ export function StudentConnected({
           setRequests(requestsSchema.parse(ownRequests))
         }
       })
-      .catch(() => {
+      .catch((cause) => {
         if (!controller.signal.aborted)
-          setError('Não foi possível carregar suas aulas. Tente novamente.')
+          setError(errorMessage(cause))
       })
     return () => controller.abort()
   }, [client, profile.userId, retry])

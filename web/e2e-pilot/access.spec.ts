@@ -375,7 +375,7 @@ test('student overview preserves access and allows retry when the service fails'
   })
   await page.goto('/')
   await login(page, 'student')
-  await expect(page.getByRole('alert')).toContainText('Não foi possível carregar suas aulas')
+  await expect(page.getByRole('alert')).toContainText('Não foi possível concluir a operação. Tente novamente.')
   await page.getByRole('button', { name: 'Tentar novamente' }).click()
   await expect(page.getByRole('region', { name: 'Área do aluno' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Meu acervo' })).toBeVisible()
@@ -805,4 +805,48 @@ test('record conflict preserves the draft until an explicit confirmed reload', a
   await page.getByRole('button', { name: 'Recarregar versão mais recente' }).click()
   await expect(page.getByLabel('Conteúdo trabalhado')).toHaveValue('Versão atual')
   expect(posts).toBe(1)
+})
+
+test('expired session is shown when a connected load receives two 401 responses', async ({ page }) => {
+  const calls = await mockServices(page)
+  let attempts = 0
+  await page.route('**/api/students', (route) => {
+    attempts++
+    return route.fulfill({ status: 401, json: {} })
+  })
+  await page.goto('/')
+  await login(page)
+  await expect(page.getByRole('alert')).toHaveText('Sua sessão expirou. Entre novamente.')
+  expect(attempts).toBe(2)
+  expect(calls.refreshes).toBe(1)
+})
+
+test('agenda refresh preserves the selected week during success and failure', async ({ page }) => {
+  await mockServices(page)
+  let calls = 0
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/agenda', async (route) => {
+    calls++
+    if (calls === 2) await pending
+    if (calls === 3) return route.fulfill({ status: 403, json: {} })
+    return route.fulfill({ json: { students: [], lessons: [], series: [], blocks: [] } })
+  })
+  await page.route('**/api/lesson-plans', (route) => route.fulfill({ json: [] }))
+  await page.goto('/')
+  await login(page)
+  await page.getByRole('button', { name: 'Agenda', exact: true }).click()
+  const calendar = page.getByRole('region', { name: 'Agenda semanal' })
+  await expect(calendar).toBeVisible()
+  await page.getByRole('button', { name: 'Próxima semana' }).click()
+  const week = await calendar.locator('h2').innerText()
+  await page.getByRole('button', { name: 'Atualizar agenda' }).click()
+  await expect.poll(() => calls).toBe(2)
+  await expect(calendar.locator('h2')).toHaveText(week)
+  release()
+  await expect(page.getByRole('region', { name: 'Agenda da professora' })).toHaveAttribute('aria-busy', 'false')
+  await expect(calendar.locator('h2')).toHaveText(week)
+  await page.getByRole('button', { name: 'Atualizar agenda' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Seu acesso a esta ação não está liberado.')
+  await expect(calendar.locator('h2')).toHaveText(week)
 })
