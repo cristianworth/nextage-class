@@ -127,6 +127,32 @@ async function assertFits(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 }
 
+test('modal restores focus and only closes for backdrop clicks', async ({ page }) => {
+  await mockServices(page)
+  await page.goto('/')
+  await login(page)
+  const trigger = page.getByRole('button', { name: 'Novo aluno' })
+  const dialog = page.getByRole('dialog')
+  await trigger.focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+
+  await trigger.click()
+  await dialog.getByLabel('Nome do aluno').click()
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Fechar' }).click()
+  await expect(trigger).toBeFocused()
+
+  await trigger.click()
+  const bounds = (await dialog.boundingBox())!
+  await page.mouse.click(bounds.x - 5, bounds.y - 5)
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+})
+
 test('catalog forms wait for confirmation and preserve their fields for retry', async ({
   page,
 }) => {
