@@ -41,6 +41,12 @@ public sealed class StudentRequestStore(NpgsqlDataSource source, TimeProvider cl
         await using var connection = await source.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         await using (var guard = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended('nextage-class:teacher-schedule', 0))", connection, transaction)) await guard.ExecuteNonQueryAsync(cancellationToken);
+        await using (var pending = new NpgsqlCommand("SELECT COUNT(*) FROM app.scheduling_requests WHERE student_id=$1 AND status='pending'", connection, transaction))
+        {
+            pending.Parameters.AddWithValue(student);
+            if ((long)(await pending.ExecuteScalarAsync(cancellationToken))! >= 20)
+                throw new ApiFailure(409, "Você atingiu o limite de solicitações pendentes. Aguarde a resposta da professora antes de enviar novas.");
+        }
         var state = await ScheduleStore.LoadAsync(connection, transaction, cancellationToken);
         if (!IsAvailable(state, student, input)) throw new ApiFailure(409, "Esse horário não está mais disponível para o período escolhido. Consulte outros horários.");
         var id = Guid.NewGuid().ToString();
@@ -71,9 +77,12 @@ public sealed class StudentRequestStore(NpgsqlDataSource source, TimeProvider cl
         catch (ApiFailure failure) when (failure.Status == 409) { return false; }
     }
     private static string Student(string? id) => !string.IsNullOrWhiteSpace(id) ? id : throw new ApiFailure(403, "Seu acesso não está vinculado a um aluno ativo.");
-    private static void ValidatePeriod(string kind, DateOnly date, DateOnly? end)
+    private void ValidatePeriod(string kind, DateOnly date, DateOnly? end)
     {
         if (kind is not ("once" or "weekly") || date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || (kind == "once" && end is not null) || end < date)
             throw new ApiFailure(400, "Escolha uma data e um período válidos de segunda a sexta.");
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo")).DateTime);
+        if (date > today.AddYears(1) || end > today.AddYears(2))
+            throw new ApiFailure(400, "Escolha uma data inicial em até um ano e um término em até dois anos.");
     }
 }

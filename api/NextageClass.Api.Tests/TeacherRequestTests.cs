@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 using NextageClass.Api.Scheduling;
 using Npgsql;
 using TestApplication = NextageClass.Api.Tests.AccountAccessTests.AccessApplication;
@@ -15,7 +16,7 @@ public sealed class TeacherRequestTests(AccessDatabase database)
     {
         var (firstUser, first) = await database.AddStudentAsync();
         var (secondUser, second) = await database.AddStudentAsync();
-        await using var app = new TestApplication(database.Connection);
+        await using var app = new TestApplication(database.Connection, services => services.AddSingleton<TimeProvider>(new StudentRequestTests.RequestClock()));
         using var teacher = app.CreateClient();
         teacher.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", app.Token((await database.AddTeacherAsync()).ToString()));
         using var student = app.CreateClient();
@@ -70,7 +71,7 @@ public sealed class TeacherRequestTests(AccessDatabase database)
     public async Task FailureAfterBookingInsertRollsBackBookingAndDecision()
     {
         var (user, studentId) = await database.AddStudentAsync();
-        await using var app = new TestApplication(database.Connection);
+        await using var app = new TestApplication(database.Connection, services => services.AddSingleton<TimeProvider>(new StudentRequestTests.RequestClock()));
         using var teacher = app.CreateClient();
         teacher.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", app.Token((await database.AddTeacherAsync()).ToString()));
         using var student = app.CreateClient();
