@@ -13,7 +13,8 @@ WORKDIR /src
 COPY global.json ./
 COPY api/ api/
 COPY database/migrations/ database/migrations/
-RUN dotnet publish api/NextageClass.Api/NextageClass.Api.csproj -c Release -o /out
+RUN dotnet restore api/NextageClass.Api/NextageClass.Api.csproj --locked-mode \
+    && dotnet publish api/NextageClass.Api/NextageClass.Api.csproj -c Release --no-restore -o /out
 COPY --from=web /src/web/dist/ /out/wwwroot/
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
