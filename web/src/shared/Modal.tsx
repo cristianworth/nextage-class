@@ -17,14 +17,30 @@ export function Modal({
   const titleId = useId()
   useEffect(() => {
     const element = dialog.current!
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
     element.showModal()
-    return () => element.close()
+    return () => {
+      element.close()
+      if (previousFocus?.isConnected) previousFocus.focus()
+    }
   }, [])
   return (
     <dialog
       ref={dialog}
       className="modal"
       aria-labelledby={titleId}
+      onClick={(event) => {
+        if (event.target !== dialog.current) return
+        const bounds = event.currentTarget.getBoundingClientRect()
+        if (
+          event.clientX < bounds.left ||
+          event.clientX > bounds.right ||
+          event.clientY < bounds.top ||
+          event.clientY > bounds.bottom
+        )
+          onClose()
+      }}
       onCancel={(event) => {
         event.preventDefault()
         onClose()
