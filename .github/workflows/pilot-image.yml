@@ -11,6 +11,7 @@ on:
       - 'database/migrations/**'
       - 'web/**'
       - 'scripts/verify-pilot-image.sh'
+      - 'scripts/verify-http-results.py'
       - '.github/workflows/pilot-image.yml'
   pull_request:
     paths:
@@ -21,6 +22,7 @@ on:
       - 'database/migrations/**'
       - 'web/**'
       - 'scripts/verify-pilot-image.sh'
+      - 'scripts/verify-http-results.py'
       - '.github/workflows/pilot-image.yml'
   workflow_dispatch:
 
@@ -35,3 +37,47 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build and verify with fictitious configuration
         run: bash scripts/verify-pilot-image.sh
+
+  api-http-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: nextage_test
+          POSTGRES_USER: nextage_test
+          POSTGRES_PASSWORD: nextage_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nextage_test -d nextage_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      NEXTAGE_TEST_CONNECTION: Host=localhost;Port=5432;Database=nextage_test;Username=nextage_test;Password=nextage_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in {1..30}; do
+            if docker exec '${{ job.services.postgres.id }}' pg_isready -U nextage_test -d nextage_test; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - name: Run HTTP regression tests
+        run: |
+          test -n "$NEXTAGE_TEST_CONNECTION"
+          rm -rf artifacts/test-results
+          dotnet test api/NextageClass.slnx \
+            --filter 'Category!=Browser' \
+            --logger 'trx;LogFilePrefix=nextage-http' \
+            --results-directory artifacts/test-results
+      - name: Verify HTTP test results
+        run: python3 scripts/verify-http-results.py
