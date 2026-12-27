@@ -1359,6 +1359,45 @@
     padding: 24px;
   }
 }
+.pending-records-panel {
+  margin-bottom: 20px;
+  padding: 18px 20px;
+}
+.pending-records-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.pending-records-header h2 {
+  font-size: 16px;
+  margin-bottom: 2px;
+}
+.pending-records-list {
+  display: grid;
+  gap: 8px;
+}
+.pending-record-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--soft);
+}
+.pending-record-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.pending-record-meta strong {
+  font-size: 13px;
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

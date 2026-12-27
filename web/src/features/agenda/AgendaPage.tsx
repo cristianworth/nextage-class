@@ -3,7 +3,6 @@ import {
   addDays,
   formatDate,
   formatHour,
-  hasLessonEnded,
   HOURS,
   lessonTime,
   referenceClock,
@@ -11,7 +10,7 @@ import {
   weekStart,
 } from '../../domain/dates'
 import type { Lesson, ScheduleBlock, Student, Workspace } from '../../domain/models'
-import { blockAt, lessonsInRange, upcomingLessons } from '../../domain/agenda'
+import { blockAt, lessonsInRange, unrecordedPastLessons, upcomingLessons } from '../../domain/agenda'
 import { Icon } from '../../shared/Icon'
 import { EmptyState } from '../../shared/Modal'
 import type { LessonPrefill } from './LessonForm'
@@ -21,6 +20,7 @@ export function AgendaPage({
   now,
   onNew,
   onOpen,
+  onRecord,
   onBlock,
   onOpenBlock,
   onRefresh,
@@ -32,6 +32,7 @@ export function AgendaPage({
   now: Date
   onNew: (prefill: LessonPrefill) => void
   onOpen: (lesson: Lesson) => void
+  onRecord?: (lesson: Lesson) => void
   onBlock: (prefill: LessonPrefill) => void
   onOpenBlock: (block: ScheduleBlock) => void
   onRefresh?: () => void
@@ -45,9 +46,8 @@ export function AgendaPage({
   const days = weekDays(week)
   const weekLessons = lessonsInRange(state, days[0], days[4])
   const recordsByLesson = new Map(state.records.map((record) => [record.lessonId, record]))
-  const pending = weekLessons.filter(
-    (lesson) => hasLessonEnded(lesson.date, lesson.hour, now) && !recordsByLesson.has(lesson.id),
-  ).length
+  const unrecorded = showRecords ? unrecordedPastLessons(state, now) : []
+  const pending = unrecorded.length
   const upcoming = upcomingLessons(state, now)
 
   function moveWeek(offset: number) {
@@ -98,6 +98,43 @@ export function AgendaPage({
           <Stat icon="book" value={pending} label="Aulas para registrar" tone="lavender" />
         )}
       </div>
+      {unrecorded.length > 0 && (
+        <section className="panel pending-records-panel" aria-label="Aulas aguardando registro">
+          <div className="pending-records-header">
+            <div>
+              <h2>Aulas aguardando registro</h2>
+              <span className="muted">
+                {unrecorded.length === 1
+                  ? '1 aula encerrada sem lançamento'
+                  : `${unrecorded.length} aulas encerradas sem lançamento`}
+                {unrecorded.length > 5 ? ' · mostrando as 5 mais recentes' : ''}
+              </span>
+            </div>
+          </div>
+          <div className="pending-records-list">
+            {unrecorded.slice(0, 5).map((lesson) => {
+              const student = state.students.find((item) => item.id === lesson.studentId)
+              if (!student) return null
+              return (
+                <div key={lesson.id} className="pending-record-item">
+                  <div className="pending-record-meta">
+                    <strong>{student.name}</strong>
+                    <span className="muted">
+                      {formatDate(lesson.date)} · {lessonTime(lesson.hour)}
+                    </span>
+                  </div>
+                  <button
+                    className="button small primary"
+                    onClick={() => (onRecord ?? onOpen)(lesson)}
+                  >
+                    Lançar aula
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )}
       <section className="calendar-panel panel" aria-label="Agenda semanal">
         <div className="calendar-toolbar">
           <div className="week-navigation">

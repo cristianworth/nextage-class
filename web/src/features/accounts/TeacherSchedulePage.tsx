@@ -173,6 +173,7 @@ export function TeacherSchedulePage({
         onRefresh={reload}
         onNew={(prefill) => setEditor({ kind: 'new', prefill })}
         onOpen={(lesson) => setEditor({ kind: 'lesson', lesson })}
+        onRecord={(lesson) => setEditor({ kind: 'record', lesson })}
         onBlock={(prefill) => setEditor({ kind: 'block', prefill })}
         onOpenBlock={(block) => setEditor({ kind: 'block-details', block })}
       />
