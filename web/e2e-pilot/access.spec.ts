@@ -876,3 +876,105 @@ test('agenda refresh preserves the selected week during success and failure', as
   await expect(page.getByRole('alert')).toHaveText('Seu acesso a esta ação não está liberado.')
   await expect(calendar.locator('h2')).toHaveText(week)
 })
+
+test('unrecorded past lessons queue opens TeacherRecordForm in 1 click and clears after saving', async ({
+  page,
+}) => {
+  await mockServices(page)
+  const pastLessons = [
+    {
+      id: 'lesson-past-1',
+      studentId: person.id,
+      date: '2026-10-05',
+      hour: 9,
+      createdAt: person.createdAt,
+    },
+    {
+      id: 'lesson-past-2',
+      studentId: person.id,
+      date: '2026-10-12',
+      hour: 14,
+      createdAt: person.createdAt,
+    },
+  ]
+  const savedRecords: Array<Record<string, unknown>> = []
+  await page.route('**/api/agenda', (route) =>
+    route.fulfill({
+      json: {
+        students: [
+          {
+            id: person.id,
+            name: person.name,
+            level: person.level,
+            meetingUrl: person.meetingUrl,
+            primaryBookId: null,
+          },
+        ],
+        lessons: pastLessons,
+        series: [],
+        blocks: [],
+      },
+    }),
+  )
+  await page.route('**/api/lesson-plans', (route) => route.fulfill({ json: [] }))
+  await page.route('**/api/lesson-records', (route) => {
+    if (route.request().method() === 'POST') {
+      const payload = route.request().postDataJSON() as {
+        lessonId: string
+        attendance: string
+        content: string
+        reason?: string
+      }
+      const lesson = pastLessons.find((item) => item.id === payload.lessonId)!
+      savedRecords.push({
+        id: `record-${payload.lessonId}`,
+        lessonId: payload.lessonId,
+        revision: 1,
+        studentName: person.name,
+        level: person.level,
+        attendance: payload.attendance,
+        content: payload.content,
+        reason: payload.reason ?? '',
+        homework: null,
+        courseProgress: null,
+        materialSnapshot: null,
+        createdAt: person.createdAt,
+        updatedAt: person.createdAt,
+        lesson,
+      })
+      return route.fulfill({ json: savedRecords })
+    }
+    return route.fulfill({ json: savedRecords })
+  })
+
+  await page.goto('/')
+  await login(page)
+  await page.getByRole('button', { name: 'Agenda', exact: true }).click()
+
+  const queue = page.getByRole('region', { name: 'Aulas aguardando registro' })
+  await expect(queue).toBeVisible()
+  await expect(queue.getByText('2 aulas encerradas sem lançamento')).toBeVisible()
+  const items = queue.locator('.pending-record-item')
+  await expect(items).toHaveCount(2)
+  await expect(items.nth(0)).toContainText('14:00')
+  await expect(items.nth(1)).toContainText('09:00')
+
+  await items.nth(0).getByRole('button', { name: 'Lançar aula' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('14:00')
+  await dialog.getByLabel('Conteúdo trabalhado').fill('Revisão de verbos')
+  await dialog.getByRole('button', { name: 'Lançar aula' }).click()
+
+  await expect(queue.getByText('1 aula encerrada sem lançamento')).toBeVisible()
+  await expect(items).toHaveCount(1)
+  await expect(items.nth(0)).toContainText('09:00')
+
+  await items.nth(0).getByRole('button', { name: 'Lançar aula' }).click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('09:00')
+  await dialog.getByLabel('Conteúdo trabalhado').fill('Conversação guiada')
+  await dialog.getByRole('button', { name: 'Lançar aula' }).click()
+
+  await expect(queue).toBeHidden()
+})

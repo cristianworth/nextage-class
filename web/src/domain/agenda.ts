@@ -80,3 +80,22 @@ export function ensureMaterialized(state: Workspace, lesson: Lesson): Workspace 
     ? state
     : { ...state, lessons: [...state.lessons, lesson] }
 }
+
+export function unrecordedPastLessons(
+  state: Pick<Workspace, 'lessons' | 'series' | 'records'>,
+  now = new Date(),
+): Lesson[] {
+  const today = referenceClock(now).date
+  const materializedIds = new Set(state.lessons.map((lesson) => lesson.id))
+  const recordedIds = new Set(state.records.map((record) => record.lessonId))
+  const generated = state.series.flatMap((series) =>
+    series.segments.length
+      ? occurrencesInRange(series, series.segments[0].date, today).filter(
+          (lesson) => !materializedIds.has(lesson.id),
+        )
+      : [],
+  )
+  return [...state.lessons, ...generated]
+    .filter((lesson) => hasLessonEnded(lesson.date, lesson.hour, now) && !recordedIds.has(lesson.id))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.hour - a.hour)
+}
